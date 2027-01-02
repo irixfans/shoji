@@ -2547,7 +2547,7 @@ class SceneBenchRunTest(unittest.TestCase):
 
     def test_boot_keeps_the_disk_and_reads_the_note_for_both_checks(self):
         boot = (HERE / "boot").read_text()
-        self.assertIn("origin200-gdi-scene|origin2000-rad4-gdi-scene|o*-impact-gdi-scene|*-impact-gl-scene|onyx2-kona-gl-scene|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|origin200-rad4-modes|origin2000-rad4-modes)\n        bench_run=1; export DISK_SNAPSHOT=off; nt_snapshot=\n", boot)  # the Octane's launch reads nt_snapshot, the Origin's DISK_SNAPSHOT
+        self.assertIn("origin200-gdi-scene|origin2000-rad4-gdi-scene|o*-impact-gdi-scene|o*-impact-gl-scene|onyx2-kona-gl-scene|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|origin200-rad4-modes|origin2000-rad4-modes)\n        bench_run=1; export DISK_SNAPSHOT=off; nt_snapshot=\n", boot)  # the Octane's launch reads nt_snapshot, the Origin's DISK_SNAPSHOT
         self.assertIn("--blob benchrun=$out/benchrun.log", boot)
         self.assertIn("'echo started>>D:\\BENCHRUN.LOG'", boot)
 
@@ -5883,9 +5883,10 @@ class SetupDiskBranchTest(unittest.TestCase):
                 ("indigo2-gdi", {}, b"start D:\\gdiscene.exe ack", "/o/gdiscene.exe", True),
                 ("indigo2-gl-scene", {}, b"D:\\glscene.exe", "/o/newptgl.dll /o/glscene.exe", True),
                 ("indigo2-express-gl-scene", {}, b"D:\\glscene.exe", "/o/gr2gl.dll /o/glscene.exe", True),
+                ("indigo2-impact-gl-scene", {}, b"D:\\glscene.exe", "/o/mgrasgl.dll /o/glscene.exe", True),
                 ("indigo2-restart", {}, b"D:\\envtest.exe >>D:\\ENVTEST.LOG", "/o/envtest.exe", False)):
             with self.subTest(check, env=env):
-                r, log, bat, _, _ = self.run_branch(check, "indigo2-express-setup" if "express" in check else "indigo2-setup" if check.startswith("indigo2") else "indy-setup", **env)
+                r, log, bat, _, _ = self.run_branch(check, "indigo2-express-setup" if "express" in check else "indigo2-impact-setup" if "impact" in check else "indigo2-setup" if check.startswith("indigo2") else "indy-setup", **env)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(bat, b"@echo off\r\n" + batch + b"\r\n")
                 self.assertIn(f"bench_put /o/BENCH.BAT {files}", log)
@@ -6105,7 +6106,7 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
         "indy-gl-scene": "indy-setup", "indy-stop": "indy-setup", "indy-audio-install": "indy-setup",
         "indigo2-desktop": "indigo2-setup", "indigo2-prom-desktop": "indigo2-setup", "indigo2-le-prom-desktop": "indigo2-setup", "indigo2-os-type": "indigo2-setup", "indigo2-return": "indigo2-setup", "indigo2-express-desktop": "indigo2-express-setup",
         "indigo2-express-gdi": "indigo2-express-setup", "indigo2-express-gdi-kernel": "indigo2-express-setup", "indigo2-express-gl-scene": "indigo2-express-setup", "indigo2-express-stop": "indigo2-express-setup", "indigo2-express-poweroff": "indigo2-express-setup",
-        "indigo2-impact-gdi-scene": "indigo2-impact-setup", "indigo2-impact-stop": "indigo2-impact-setup",
+        "indigo2-impact-gdi-scene": "indigo2-impact-setup", "indigo2-impact-gl-scene": "indigo2-impact-setup", "indigo2-impact-stop": "indigo2-impact-setup",
         "indy-net": "indy-setup", "indigo2-net": "indigo2-setup", "indigo2-serial": "indigo2-setup",
         "indigo2-gdi": "indigo2-setup", "indigo2-stop": "indigo2-setup", "indigo2-audio-install": "indigo2-setup",
         "indigo2-restart": "indigo2-setup", "indigo2-gl-scene": "indigo2-setup", "indigo2-scsi2-disk": "indigo2-setup",

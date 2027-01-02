@@ -1,0 +1,93 @@
+name = "indigo2-impact-gl-scene"
+about = """indigo2-impact-gdi-scene's machine and disk (iris indigo2_ip22 with its IMPACT board, the disk indigo2-impact-setup made), with our OpenGL installable client driver, mgrasgl-bench.dll, beside glscene.exe on D: and mgras-bench.sys and mgras-bench.dll over the installed display pair. glscene.exe draws gl-core's scene four times, as origin2000-impact-gl-scene does: as whole pixels and as a span stream, twice. The CPU does the geometry and the raster and the board draws solid fills only; no microcode is loaded. The renderer, frame hash and window hash are the Origin's and Octane's IMPACT ones, the ICD and span counts also indigo2-express-gl-scene's, and the store counts twice the Origin's (a GIO packet is two 32-bit stores). iris crops from its 1282-pixel screen, and holds disk writes in an overlay, so no batch note is read from D:."""
+run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-impact-gl-scene"
+
+# the HAL's text head says on serial why it did not start
+[[absent]]
+re = '\[ip22\] IMPACT (board refused|text start failed|FIFO stopped)'
+
+[[marker]]
+re = 'shoji PROM \(Indigo2, little-endian\): handing over to the ARC layer'
+
+[[marker]]
+re = 'board Indigo2 \(IP22\), CPU R4400'
+
+[[marker]]
+re = '\[ip22\] IMPACT in the graphics slot: GIO product word 0x00050190'
+
+[[marker]]
+re = '\[ip22\] IMPACT timing tables staged'
+
+[[marker]]
+re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'mgras\.sys: board at widget [0-9]+, 1280x1024x32'
+
+# the display driver offers a device format, and a context on it was made current
+[[marker]]
+re = 'gl formats count=\d+ device=[1-9]'
+
+[[marker]]
+re = 'gl context set_format=1 created=1 current=1'
+
+# opengl32 handed the calls to our ICD: its renderer string, not "GDI Generic"
+[[marker]]
+re = 'gl renderer=IMPACT/1/1/0'
+
+# the float arguments and results crossed opengl32's table and the FPU intact (the bit patterns gl-core's host tests assert)
+[[marker]]
+re = 'gl abi p0=40000000 p5=402aaaab p10=bf9c71c7 p14=c08e38e4 m0=3f6ed9ec m5=3f6ed9ec m12=bf19999a m14=c0c00000'
+
+[[marker]]
+re = 'gl math sqrt2=3fb504f3 floor=0 sin30=3f000000 cos30=3f5db3d7 n0=3f3504f3 pow=40580000'
+
+# the frame as the ICD held it: the hash gl-core's host test gives for the same scene, and no GL error
+[[marker]]
+re = 'gl frame hash=0?c1d1247616676e7 error=0'
+
+# the board stores of each pass, from a reset before it: twice origin2000-impact-gl-scene's 9,462 and 7,104, as a GIO packet is two 32-bit stores
+[[marker]]
+re = 'gl frames cpu_stores=18924 hw_stores=14208 fewer=1'
+
+[[marker]]
+re = 'gl time t0=\d+ t1=\d+ t2=\d+ t3=\d+ p0=\d+ p1=\d+ p2=\d+ p3=\d+ present_faster=[01] total_faster=[01]'
+
+# the ICD's counters over both passes: 16 triangles and 21,741 fragments each, one frame uploaded in 192 rows (the CPU pass)
+[[marker]]
+re = 'gl icd escapes=\d+ uploads=1 rows=192 flushes=\d+ triangles=32 lines=2 points=0 fragments=43482 clears=2 vertices=124'
+
+# the second pass went as a span stream: one frame drawn by it
+[[marker]]
+re = 'gl span streams=3 drawn=1 fills=507 runs=321 run_pixels=1824'
+
+# the display driver took both frames: its surface is the window's size and each swap put one on the screen
+[[marker]]
+re = 'gl display bus_writes=14208 commands=29 rows=192 presents=2 surface=49152 ops=828'
+
+[[marker]]
+re = 'gl geometry cx=1280 cy=1024'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# the scene's window on the screen, drawn last by the span stream: gl-core's host frame as RGB, top row first
+[[screen]]
+shot = "scene"
+crop = [100, 100, 256, 192]
+sha256 = "85c942716964fa5eda29e4aed30d0958476c2598af8f96746329e2284e98437c"
