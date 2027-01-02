@@ -1,0 +1,11 @@
+[package]
+name = "shoji-pack"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Unified PROM packer, optimal MIPS-aware SHJP/LZMA1 codec, and KKP bit profiler for SGI machines"
+
+[dependencies]
+prom-unpack = { path = "../../crates/prom-unpack" }
+
+[workspace]

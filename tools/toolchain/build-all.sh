@@ -99,6 +99,9 @@ in_tooling() {
   (cd /src/tools/ntsetup && python3 -m unittest test_devrefresh test_oemtree test_clonename test_probecheck test_checkinstall test_sifedit test_mktxtsetup test_mkoem test_setupcache test_update test_irixfw test_ip35_family test_audio_unattend test_ip22_family)
   (cd /src/tools/ntsetup/probes && python3 -m unittest test_oemprobe)
   (cd /src/tools/sgimkiso && CARGO_TARGET_DIR=/w/target-sgimkiso cargo test --locked)
+  (cd /src/tools/shoji-pack && CARGO_TARGET_DIR=/w/target-shoji-pack cargo test --locked && CARGO_TARGET_DIR=/w/target-shoji-pack cargo clippy --locked --all-targets -- -D warnings && CARGO_TARGET_DIR=/w/target-shoji-pack cargo build --locked --release)
+  sh /src/tools/pack/build-prom-unpack-harness.sh /w/prom-unpack-bins
+  (cd /src/tools/pack && PROM_UNPACK_DIR=/w/prom-unpack-bins SHOJI_PACK_BIN=/w/target-shoji-pack/release/shoji-pack python3 -m unittest -v test_prom_unpack)
   (cd /src/drivers/bochsvga && python3 -m unittest test_oemsetup)
   (cd /src/ip27/setup-vga && python3 -m unittest test_setup)
   (cd /src/ip27 && python3 -m unittest test_setup_dirs)
