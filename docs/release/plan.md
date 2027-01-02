@@ -14,7 +14,7 @@ The O2 is not worked on for this preview. It ships only the routes that pass in 
 
 It ships as initial, roughly working versions, followed by incremental releases. The tech preview has a lower bar than later releases. What works on each machine is in [the feature table](features.md), and every result in it comes from an emulator.
 
-The Indigo2 is not a release family. Our PROM stages the Express board's console files from the flash, so its Newport and Express boards install on a blank disk like the Indy's. Its IMPACT board is blocked ([the notebook entry](../notebooks/shared.md)), and its Express graphics checks other than the blank-disk install are still off.
+The Indigo2 is not a release family. Our PROM stages the Express board's console files from the flash, so its Newport and Express boards install on a blank disk like the Indy's. Its IMPACT board installs on iris only and is not supported on hardware ([gap GFX-IM-01](../status/gaps/graphics.md)), and its Express graphics checks other than the blank-disk install are still off.
 
 Release archives are per IP family, not per machine.
 

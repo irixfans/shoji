@@ -77,7 +77,7 @@ Setup from the CD runs unattended with its own check, `indigo2-setup`, and its o
 - The scene check draws through the bench build of the display driver, not the ship one: the ship `newport.sys` and `newport.dll` carry no test hooks.
 - EISA and an R5000 module are not run.
 - iris `v2026.12.29` sizes a 128 MiB bank 2 as 64 MiB when banks 0 and 1 are placed before it: banks of 128, 128, 128 MiB gave NT 320 MiB ([IP22-18](gaps/ip22.md)).
-- IMPACT graphics runs on the emulator only (`indigo2-impact-blank-iso-setup`, one Solid IMPACT in the graphics slot). On a real board it may stay dark or draw wrongly: the raster and RDRAM set-up a cold board needs is not written, and the byte-lane decode for a little-endian host is unknown ([mgras](../../crates/mgras/README.md#host-layouts)). OpenGL, the STOP screen and GDI scenes are not run on it.
+- IMPACT graphics runs on the emulator only (`indigo2-impact-blank-iso-setup`, one Solid IMPACT in the graphics slot). A real board is not supported: its byte order for a little-endian host is unknown ([mgras](../../crates/mgras/README.md#host-layouts)). OpenGL, the STOP screen and GDI scenes are not run on it.
 - Iris's own Indigo2 notes give the MC system ID as `0x10`, and its MC test expects `0x13`. The HAL read revision 3 on every run, so the boot does not depend on it. The two iris records have not been reconciled.
 
 ## Evidence

@@ -42,9 +42,10 @@ Tested only on iris's model. Not done or not known, any of which may leave a rea
 
 - The raster back end's cold start has run on iris's model only, which needs none of it. The model's RDRAMs read back clean at
   any drive current, so the calibration's choice is untested; two branches of the sync are hand-read in gr4.
-- Whether the board follows the GIO bus's little-endian bit or keeps a big-endian host's lanes (gr4 `devices/hq3/byte-order.md`).
-  The crate assumes the first; under the second every word access needs the other half of the doubleword. iris ignores the board's
-  endian bits, so a passing boot check says nothing about this.
+- **Not supported on hardware:** whether HQ3 follows the GIO bus's little-endian bit or keeps a big-endian host's lanes is unknown
+  (gr4 `devices/hq3/byte-order.md`). The GIO64 specification (section 4.2.1) allows either. The crate assumes the first, while
+  leaving the board's `host_big_endian` bit set; under the second every word access needs the other half of the doubleword. iris
+  ignores the board's endian bits, so a passing boot check says nothing about this.
 - The PROM's endian bits in the GIO configuration word are left set; their effect is unknown.
 - The GIO microcode load is refused.
 
