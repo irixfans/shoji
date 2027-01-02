@@ -86,6 +86,7 @@ A piece of work is finished only when:
   and are to be converted to Rust. Removing those copies does not gate publication: the preview
   ships the rebuilt PROMs as they are, and what gates it is the history rebuild and the leak cleanup
   ([release plan](docs/release/plan.md#publication)). The comparer treats stack-frame and return-address stores as a declared divergence class (in progress).
+- 2027-01-02 (project decision, [replan](docs/plans/replan.md#101-decisions-of-2026-11-23) decision 29): hand-written MIPS assembly written from scratch for our own shared PROM unpacker (`crates/prom-unpack/src/mips_core.S`) is allowed alongside one unified Rust host packer (`tools/shoji-pack`); the Rust-only rule still applies to rebuilt SGI PROMs and all other crates.
 - shoji implementers never open the IRIX source. Source-derived facts come from the chips repository, written by the
   graphics reverse-engineering side, which never writes shoji code. Never open leaked Windows source or the Windows
   Research Kernel either. The one exception is the quarantined XP contract-note writer (ruling 26); nobody else opens `docs/research/wrk-drafts/`.

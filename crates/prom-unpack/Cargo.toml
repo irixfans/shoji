@@ -1,0 +1,11 @@
+[package]
+name = "prom-unpack"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Shared no_std MIPS III/IV PROM unpacker core (LZMA1, SHJP MIPS-aware codec, JBIG bitmaps, ADPCM chimes)"
+
+[features]
+default = ["jbig", "chime"]
+jbig = []
+chime = []
