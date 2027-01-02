@@ -474,14 +474,14 @@ impl mmio::Io for GioProbe {
     fn sync(&mut self) {}
 }
 
-/// An IMPACT board in the Indigo2's graphics slot, by the GIO product word the kernel's probe tests, and the byte-lane rule that
-/// makes it read so. Reads only: the HAL's text head starts the board.
+/// An IMPACT board in the Indigo2's graphics slot, by the GIO product word the kernel's probe tests. Reads only: the HAL's text head
+/// starts the board and finds its byte-lane rule.
 #[cfg(feature = "impact-gio")]
 fn find_impact() -> Option<mgras::display::Config> {
     let base = u64::from(mgras::display::Config::indigo2(0, mmio::Lane::Through).base);
     match mgras::probe_lane_on(&mut GioProbe, mgras::Host::Gio, base) {
         Ok((lane, id)) => {
-            arcfw::p!("[ip22] IMPACT in the graphics slot: GIO product word {:#010x}, lane rule {:?}\n", id.raw, lane);
+            arcfw::p!("[ip22] IMPACT in the graphics slot: GIO product word {:#010x}\n", id.raw);
             Some(mgras::display::Config::indigo2(0, lane))
         }
         Err(e) => {

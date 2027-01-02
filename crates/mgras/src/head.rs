@@ -39,8 +39,12 @@ impl<B: Io + Stall> TextHead<B> {
         self
     }
 
-    pub(crate) fn parts(&mut self) -> (&mut B, &Fifo, &mut Accounting) {
-        (&mut self.bus, &self.fifo, &mut self.acct)
+    pub(crate) fn parts(&mut self) -> (&mut B, &mut Fifo, &mut Accounting) {
+        (&mut self.bus, &mut self.fifo, &mut self.acct)
+    }
+
+    pub(crate) fn lane(&self) -> Lane {
+        self.fifo.lane
     }
 
     #[cfg(test)]

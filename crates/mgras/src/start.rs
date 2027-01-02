@@ -9,9 +9,10 @@ use mgras_defs::mgras::{
 };
 use mgras_defs::mgras::pp1_config;
 use mgras_defs::re4;
-use mmio::{Io, Lane};
+use mmio::Io;
 
 use crate::fifo::Fifo;
+use crate::gio;
 use crate::layout::Host;
 use crate::packet::packet;
 
@@ -119,10 +120,10 @@ pub fn start_desktop<B: Io + Stall>(b: &mut B, fifo: &Fifo, acct: &mut Accountin
     }
     let packets: [u64; 8] = core::array::from_fn(|i| packet(RASTER_STATE[i].0, RASTER_STATE[i].1, false));
     fifo.send(b, acct, &packets)?;
-    // a byte of a GIO board sits at the other end of its word from a little-endian processor
-    let narrow = if xio { 0 } else { 3 };
-    byte(b, lane, (base + l.dcb(PP1_SELECT_ADDR) as u64) ^ narrow, 0x01);
-    byte(b, lane, (base + l.dcb(XMAP_INDEX_ADDR) as u64) ^ narrow, 0x00);
+    for (off, v) in [(PP1_SELECT_ADDR, 0x01), (XMAP_INDEX_ADDR, 0x00)] {
+        let pa = base + l.dcb(off) as u64;
+        b.write8(if xio { lane.addr(pa, 1) } else { gio::address(lane, pa, 1) }, v);
+    }
     // the GIO bring-up wrote its own configuration word with the count in it
     if re_count == 2 && xio {
         lane.write32(b, base + l.dcb(XMAP_CONFIG_ADDR) as u64, pp1_config::re_count_less_one::set(XMAP_CONFIG, re_count - 1));
@@ -157,8 +158,4 @@ fn select_default_context<B: Io + Stall>(b: &mut B, fifo: &Fifo) -> Result<(), E
         lane.write32(b, at(CONTEXT_IMAGE_OFFSET), word);
     }
     take_pending(b, fifo, HQ_INTR_SRC_CTX_ACK2)
-}
-
-fn byte<B: Io>(b: &mut B, lane: Lane, pa: u64, v: u8) {
-    b.write8(lane.addr(pa, 1), v)
 }

@@ -49,6 +49,11 @@ impl<'a> Timing<'a> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BringUpError {
+    /// No byte-lane rule, or both, made the flag set and clear registers behave; the flag word each rule in [`LANES`] read after the
+    /// set and after the clear.
+    NoLane([[u32; 2]; 2]),
+    /// The FIFO marks, as read, are not the two written: loads do not follow the rule stores do.
+    Loads([u32; 2]),
     /// The board-version words name no board the set-up handles.
     Variant,
     /// The command FIFO stopped draining.
@@ -67,8 +72,8 @@ const DCB_CONTROL: [u32; 7] = [0x108c, 0x108c, 0x108c, 0x1084, 0x318c, 0x210a, 0
 const HOST_INTERFACE: [(u32, u32); 18] = [
     (0x5_0000, 0x8c),
     (0x5_0114, 0x765b_900f),
-    (0x5_0020, 30),
-    (0x5_0024, 0x14),
+    MARKS[0],
+    MARKS[1],
     (0x5_0028, 0x64),
     (0x5_002c, 0x28),
     (0x5_0030, 0x14),
@@ -114,33 +119,85 @@ const XMAP_OVERLAY_MODE: u32 = 0x6_1e80;
 const XMAP_DIB: u32 = 0x6_1f00;
 const RE_SELECT: u32 = 0x2_c448;
 
-/// The board's registers by their Indigo2 offset: a word at its own address, a byte or halfword at the other end of the word.
+/// The byte-lane rules an HQ3 may follow (gr4 `byte-order.md`): the GIO bus's little-endian bit, or a big-endian host's fixed lanes.
+pub const LANES: [Lane; 2] = [Lane::Through, Lane::Xor4];
+/// Privileged flag set and clear: reading the first gives the flags. They share a doubleword, so the wrong rule swaps them.
+const FLAG_SET: u64 = 0x5_0008;
+const FLAG_CLEAR: u64 = 0x5_000c;
+/// In the 25 bits SGI's diagnostic writes and reads back, and above the 23 its interrupt handler serves.
+const PROBE_FLAG: u32 = 1 << 24;
+/// The command FIFO's high and low marks, two read-write registers in one doubleword.
+const MARKS: [(u32, u32); 2] = [(0x5_0020, 30), (0x5_0024, 0x14)];
+
+/// Finds the byte-lane rule from what the flag registers do, and leaves the flag clear. The wrong rule clears where it means to set, so
+/// it reads 0 then 1, or the same twice if the clear register does not read as the flags. An inverted read passes both rules: refused.
+/// Leaves the FIFO marks at their start-up values.
+pub fn probe_lane<B: Io>(b: &mut B, base: u64) -> Result<Lane, BringUpError> {
+    let reads = LANES.map(|lane| {
+        [FLAG_SET, FLAG_CLEAR].map(|off| {
+            lane.write32(b, base + off, PROBE_FLAG);
+            b.sync();
+            lane.read32(b, base + FLAG_SET)
+        })
+    });
+    let lane = match reads.map(|[set, clear]| set & PROBE_FLAG != 0 && clear & PROBE_FLAG == 0) {
+        [true, false] => LANES[0],
+        [false, true] => LANES[1],
+        _ => return Err(BringUpError::NoLane(reads)),
+    };
+    // the other rule's turn left it set
+    lane.write32(b, base + FLAG_CLEAR, PROBE_FLAG);
+    // a rule that is right for stores only passes above if the clear register reads as the flags, and then loads swap these two
+    for (off, v) in MARKS {
+        lane.write32(b, base + off as u64, v);
+    }
+    b.sync();
+    let marks = MARKS.map(|(off, _)| lane.read32(b, base + off as u64));
+    if marks != MARKS.map(|(_, v)| v) {
+        return Err(BringUpError::Loads(marks));
+    }
+    Ok(lane)
+}
+
+/// Where a little-endian processor issues an access of `bytes` (1, 2 or 4) to the board's big-endian address `pa`. Under
+/// `Through` a byte or halfword sits at the other end of its word.
+pub(crate) const fn address(lane: Lane, pa: u64, bytes: u8) -> u64 {
+    match lane {
+        Lane::Xor4 => lane.addr(pa, bytes),
+        Lane::Through | Lane::Reversed => pa ^ (4 - bytes as u64),
+    }
+}
+
+/// The board's registers by their Indigo2 offset.
 pub(crate) struct Regs<'b, B: Bus> {
     pub(crate) b: &'b mut B,
     pub(crate) base: u64,
+    pub(crate) lane: Lane,
 }
 
 impl<B: Bus> Regs<'_, B> {
+    fn at(&self, off: u32, bytes: u8) -> u64 {
+        address(self.lane, self.base + off as u64, bytes)
+    }
     pub(crate) fn r32(&mut self, off: u32) -> u32 {
-        self.b.read32(self.base + off as u64)
+        self.b.read32(self.at(off, 4))
     }
     pub(crate) fn r8(&mut self, off: u32) -> u8 {
-        self.b.read8(self.base + (off ^ 3) as u64)
+        self.b.read8(self.at(off, 1))
     }
     pub(crate) fn w32(&mut self, off: u32, v: u32) {
-        self.b.write32(self.base + off as u64, v);
+        self.b.write32(self.at(off, 4), v);
     }
     fn w16(&mut self, off: u32, v: u16) {
-        self.b.write16(self.base + (off ^ 2) as u64, v);
+        self.b.write16(self.at(off, 2), v);
     }
     pub(crate) fn w8(&mut self, off: u32, v: u8) {
-        self.b.write8(self.base + (off ^ 3) as u64, v);
+        self.b.write8(self.at(off, 1), v);
     }
 
     /// Waits for the display-bus FIFO to have room, as the PROM does before a batch, and as it does with no deadline.
     fn room(&mut self, below: u32) {
-        let at = self.base + DCB_ROOM as u64;
-        while ((self.b.read32(at) & 0x1f) + 1) >> 1 >= below {
+        while ((self.r32(DCB_ROOM) & 0x1f) + 1) >> 1 >= below {
             self.b.stall_us(10);
         }
     }
@@ -260,15 +317,21 @@ impl<B: Bus> Regs<'_, B> {
 }
 
 /// Resets the board and leaves it showing a 1280 x 1024 60 Hz RGB frame with its raster state ready for fills. The picture is
-/// whatever the frame buffer held: the caller clears it.
-pub fn bring_up<B: Bus>(b: &mut B, fifo: &Fifo, acct: &mut Accounting, timing: &Timing<'_>) -> Result<(), BringUpError> {
+/// whatever the frame buffer held: the caller clears it. `fifo` gets the byte-lane rule the board follows.
+pub fn bring_up<B: Bus>(b: &mut B, fifo: &mut Fifo, acct: &mut Accounting, timing: &Timing<'_>) -> Result<(), BringUpError> {
     debug_assert!(fifo.host == Host::Gio);
     b.board_reset();
     *acct = Accounting::new();
     let base = fifo.base;
+    fifo.lane = probe_lane(b, base)?;
+    // both configuration words hold bits named for the host's byte order, so ask again after each
+    for &(off, v) in &HOST_INTERFACE[..2] {
+        fifo.lane.write32(b, base + off as u64, v);
+        fifo.lane = probe_lane(b, base)?;
+    }
     let variant = read_variant(b, Host::Gio, fifo.lane, base).map_err(|_| BringUpError::Variant)?;
     let re_count = variant.re_count;
-    let mut r = Regs { b, base };
+    let mut r = Regs { b, base, lane: fifo.lane };
     for (n, word) in DCB_CONTROL.into_iter().enumerate() {
         r.w32(0x6_8000 + 4 * (n as u32 + 3), word);
     }
@@ -313,11 +376,16 @@ pub struct GioHead<B: Bus> {
 
 impl<B: Bus> GioHead<B> {
     /// Starts the board at `base`; the screen shows what the frame buffer held until the first [`Head::reset`].
-    pub fn new(bus: B, base: u64, lane: Lane, timing: Timing<'static>, width: u32, height: u32) -> Result<Self, BringUpError> {
-        let mut head = TextHead::for_host(bus, Host::Gio, base, lane, width, height);
+    pub fn new(bus: B, base: u64, timing: Timing<'static>, width: u32, height: u32) -> Result<Self, BringUpError> {
+        let mut head = TextHead::for_host(bus, Host::Gio, base, LANES[0], width, height);
         let (b, fifo, acct) = head.parts();
         bring_up(b, fifo, acct, &timing)?;
         Ok(GioHead { head, timing })
+    }
+
+    /// The byte-lane rule the board was found to follow.
+    pub fn lane(&self) -> Lane {
+        self.head.lane()
     }
 
     #[cfg(test)]
@@ -345,6 +413,8 @@ impl<B: Bus> Head for GioHead<B> {
     fn driver_ran(&mut self) {
         let (b, fifo, acct) = self.head.parts();
         // a board that fails to start again is dead for every later draw
-        let _ = bring_up(b, fifo, acct, &self.timing);
+        if bring_up(b, fifo, acct, &self.timing).is_err() {
+            acct.dead = 1;
+        }
     }
 }

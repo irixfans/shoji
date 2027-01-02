@@ -23,7 +23,7 @@ use mgras::gdi::{Gdi, RegsReply, IOCTL_REGS};
 use mgras::gdi::IOCTL_SAY;
 use mgras::loader::{UcodeState, IOCTL_LOAD_UCODE, IOCTL_UCODE_STATE};
 use mgras::kx::Kx;
-use mgras::{check_state_on, fill, read_variant, start_desktop, Block, Fifo, Host, Op};
+use mgras::{check_state_on, fill, gio, read_variant, start_desktop, Block, Fifo, Host, Op};
 use nt_bindings::kernel as nk;
 use nt_bindings::videoport as vp;
 use nt_mem as _;
@@ -142,7 +142,7 @@ unsafe extern "C" fn find_adapter(
 
     let mut found = Found(None);
     vp::VideoPortGetDeviceData(e, vp::_VIDEO_DEVICE_DATA_TYPE_VpControllerData, Some(query_display), (&mut found as *mut Found).cast());
-    let Some(dc) = found.0 else { return vp::ERROR_DEV_NOT_EXIST as i32 };
+    let Some(mut dc) = found.0 else { return vp::ERROR_DEV_NOT_EXIST as i32 };
     let mode = &MODES[0];
     if dc.width != mode.width || dc.height != mode.height || dc.bits_per_pixel != mode.bits_per_pixel {
         return vp::ERROR_DEV_NOT_EXIST as i32;
@@ -181,6 +181,11 @@ unsafe extern "C" fn find_adapter(
     let base = kx.base(&dc);
     if !check_state_on(&mut kx, dc.host, dc.lane, base).is_impact() {
         return vp::ERROR_DEV_NOT_EXIST as i32;
+    }
+    // the stage only reads the board, so the byte-lane rule of a GIO one is found here as the HAL's head finds it
+    if dc.host == Host::Gio {
+        let Ok(lane) = gio::probe_lane(&mut kx, base) else { return vp::ERROR_DEV_NOT_EXIST as i32 };
+        dc.lane = lane;
     }
     let Ok(variant) = read_variant(&mut kx, dc.host, dc.lane, base) else { return vp::ERROR_DEV_NOT_EXIST as i32 };
 

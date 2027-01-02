@@ -127,9 +127,12 @@ fn the_gio_product_word_is_the_probe_the_kernel_makes() {
 fn the_gio_probe_finds_the_lane_from_the_product_word_and_only_reads() {
     let mut b = bus(&[(BASE, GIO_ID)]);
     assert_eq!(probe_lane_on(&mut b.0, Host::Gio, BASE).map(|(l, _)| l), Ok(Lane::Through));
-    // a board that answers at +4 too is still one board, and no other lane rule is tried
-    let mut two = bus(&[(BASE, GIO_ID), (BASE + 4, GIO_ID)]);
-    assert_eq!(probe_lane_on(&mut two.0, Host::Gio, BASE).map(|(l, _)| l), Ok(Lane::Through));
+    // a board that answers in either half of the doubleword, or both, is one board
+    for regs in [&[(BASE + 4, GIO_ID)][..], &[(BASE, GIO_ID), (BASE + 4, GIO_ID)]] {
+        for lane in gio::LANES {
+            assert!(read_identity_on(&mut bus(regs).0, Host::Gio, lane, BASE).is_impact());
+        }
+    }
     assert_eq!(probe_lane_on(&mut bus(&[(BASE, GIO_ID.swap_bytes())]).0, Host::Gio, BASE), Err(ProbeError::NoMatch));
     assert!(b.0.io_writes().is_empty());
     assert_eq!(probe_lane_on(&mut bus(&[]).0, Host::Gio, BASE), Err(ProbeError::NoMatch));
@@ -228,19 +231,51 @@ struct Rdram {
     delays: usize,
 }
 
-/// An Indigo2 around the board: its registers, a count of the slot resets and the RDRAMs behind the port.
-struct Machine(Bus, u32, Rdram);
+/// How the HQ3 decodes a little-endian processor's narrow accesses, and the slot reset from which its flags no longer clear.
+#[derive(Clone, Copy)]
+struct Hq3 {
+    fixed_lanes: bool,
+    /// Loads follow the other rule.
+    split: bool,
+    /// The lanes become fixed when the configuration word is written.
+    config_fixes: bool,
+    stuck_from: u32,
+}
+const FOLLOWS_BIT: Hq3 = Hq3 { fixed_lanes: false, split: false, config_fixes: false, stuck_from: u32::MAX };
+
+/// An Indigo2 around the board: its registers, a count of the slot resets, the RDRAMs behind the port, the board's byte-lane
+/// rule, its flags and every write as the board's own (big-endian) offset.
+struct Machine(Bus, u32, Rdram, Hq3, u32, Vec<(u64, u8, u64)>);
 impl Machine {
     fn new() -> Machine {
-        Machine(bus(&[(BASE + 0x70000, 2), (BASE + 0x70004, 0)]), 0, Rdram::default())
+        Machine::with(FOLLOWS_BIT)
+    }
+    fn with(hq3: Hq3) -> Machine {
+        let status = if hq3.fixed_lanes || hq3.config_fixes { 0x70004 } else { 0x70000 };
+        Machine(bus(&[(BASE + status, 2)]), 0, Rdram::default(), hq3, 0, Vec::new())
+    }
+    /// The board's offset for an access: the bytes of a word swap ends under either rule, and fixed lanes swap the words as well.
+    fn offset(&self, pa: u64, bytes: u8, fixed_lanes: bool) -> u64 {
+        let end = match (bytes, fixed_lanes) {
+            (1, false) => 3,
+            (2, false) => 2,
+            (4, false) => 0,
+            (1, true) => 7,
+            (2, true) => 6,
+            (4, true) => 4,
+            _ => panic!("a doubleword to a GIO board"),
+        };
+        (pa - BASE) ^ end
     }
 }
 impl Io for Machine {
     fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
         let v = self.0.io_read(pa, bytes);
-        match pa.wrapping_sub(BASE) {
+        match self.offset(pa, bytes, self.3.fixed_lanes != self.3.split) {
+            0x50008 | 0x5000c => u64::from(self.4),
+            at @ (0x50020 | 0x50024) => self.5.iter().rev().find(|w| w.0 == at).map_or(0, |w| w.2),
             // the pixel processor revision, and a link in sync
-            0x61d03 => 1,
+            0x61d00 if bytes == 1 => 1,
             0x61f80 => 0x0001_0101,
             0x7c574 => {
                 self.2.reads += 1;
@@ -251,7 +286,13 @@ impl Io for Machine {
     }
     fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
         assert!(self.1 != 0, "nothing is written before the reset");
-        match pa.wrapping_sub(BASE) {
+        let offset = self.offset(pa, bytes, self.3.fixed_lanes);
+        self.5.push((offset, bytes, v));
+        match offset {
+            0x50008 => self.4 |= v as u32,
+            0x5000c if self.1 < self.3.stuck_from => self.4 &= !(v as u32),
+            0x5000c => {}
+            0x50000 => self.3.fixed_lanes |= self.3.config_fixes,
             0x70080 => self.2.header = v as u32,
             0x70084 => {
                 let (reg, v) = (self.2.header >> 8 & 0x3ff, v as u32);
@@ -285,12 +326,13 @@ fn the_bring_up_resets_the_board_times_it_and_leaves_the_raster_state_set() {
     let timing = gio::Timing::new(&table).unwrap();
     assert!(gio::Timing::new(&table[1..]).is_none());
     let mut m = Machine::new();
-    gio::bring_up(&mut m, &gio_fifo(), &mut Accounting::new(), &timing).unwrap();
+    gio::bring_up(&mut m, &mut gio_fifo(), &mut Accounting::new(), &timing).unwrap();
     let w = m.0 .0.io_writes();
     let at = |off: u64| w.iter().filter(move |&&(pa, ..)| pa == BASE + off).map(|&(_, _, v)| v).collect::<Vec<_>>();
     // the board's control word goes through the timing gate the PROM's way
     assert_eq!(at(0x62408), [0x4000_0000, 0xc800_0000, 0xe800_0000]);
-    assert_eq!(at(0x50114), [0x765b_900f]);
+    // once among the looks at the byte lanes, once in the PROM's order
+    assert_eq!(at(0x50114), [0x765b_900f; 2]);
     // one halfword to the VC3's SRAM port for each entry of both tables and the other blocks
     let sram: Vec<u64> = at(0x62190 ^ 2);
     let lines: Vec<u64> = (0..gio::LINE_HALFWORDS).map(|i| u64::from(u16::from_be_bytes([i as u8, i as u8]))).collect();
@@ -304,7 +346,7 @@ fn the_bring_up_resets_the_board_times_it_and_leaves_the_raster_state_set() {
     // the head starts the board again after a driver had it
     static TABLE: [u8; gio::TIMING_BYTES] = [0; gio::TIMING_BYTES];
     let m = Machine::new();
-    let mut head = gio::GioHead::new(m, BASE, Lane::Through, gio::Timing::new(&TABLE).unwrap(), 1280, 1024).unwrap();
+    let mut head = gio::GioHead::new(m, BASE, gio::Timing::new(&TABLE).unwrap(), 1280, 1024).unwrap();
     assert_eq!(head.bus().1, 1);
     head.driver_ran();
     assert_eq!(head.bus().1, 2);
@@ -338,7 +380,7 @@ fn the_bring_up_writes_nothing_while_the_display_bus_is_full() {
     }
     static TABLE: [u8; gio::TIMING_BYTES] = [0; gio::TIMING_BYTES];
     let mut f = Full(Machine::new(), 0);
-    gio::bring_up(&mut f, &gio_fifo(), &mut Accounting::new(), &gio::Timing::new(&TABLE).unwrap()).unwrap();
+    gio::bring_up(&mut f, &mut gio_fifo(), &mut Accounting::new(), &gio::Timing::new(&TABLE).unwrap()).unwrap();
     assert_eq!(f.1, 500_000);
 }
 
@@ -346,7 +388,7 @@ fn the_bring_up_writes_nothing_while_the_display_bus_is_full() {
 fn the_bring_up_syncs_the_rdrams_calibrates_them_and_sets_every_raster_register() {
     static TABLE: [u8; gio::TIMING_BYTES] = [0; gio::TIMING_BYTES];
     let mut m = Machine::new();
-    gio::bring_up(&mut m, &gio_fifo(), &mut Accounting::new(), &gio::Timing::new(&TABLE).unwrap()).unwrap();
+    gio::bring_up(&mut m, &mut gio_fifo(), &mut Accounting::new(), &gio::Timing::new(&TABLE).unwrap()).unwrap();
     let p = &m.2.packets;
     let at = |want: (u32, u32)| p.iter().position(|&x| x == want).unwrap_or_else(|| panic!("{want:#x?} not sent"));
     // the engine side of the link, the 64 mode writes, each RDRAM's RAS interval, then the calibration and the registers
@@ -375,10 +417,121 @@ fn the_rdram_sync_makes_the_kernels_count_of_stores_reads_and_delays() {
     for (engines, stores, reads) in [(1, 234, 20), (2, 285, 32)] {
         let mut m = Machine::new();
         m.1 = 1;
-        let mut r = gio::Regs { b: &mut m, base: BASE };
+        let mut r = gio::Regs { b: &mut m, base: BASE, lane: Lane::Through };
         crate::raster::Raster { r: &mut r, fifo: &gio_fifo(), acct: &mut Accounting::new() }.sync_rdrams(engines).unwrap();
         assert_eq!(m.2.packets.len() + m.2.direct, stores, "{engines}");
         assert_eq!(m.2.reads, reads);
         assert_eq!(m.2.delays, 69);
+    }
+}
+
+static BLANK: [u8; gio::TIMING_BYTES] = [0; gio::TIMING_BYTES];
+
+/// Starts the board, sets it up as the miniport does and draws: the rule found, every packet and every write but the probe's.
+fn desktop(hq3: Hq3) -> (Lane, Vec<(u32, u32)>, Vec<(u64, u8, u64)>) {
+    let mut m = Machine::with(hq3);
+    let (mut fifo, mut acct) = (gio_fifo(), Accounting::new());
+    gio::bring_up(&mut m, &mut fifo, &mut acct, &gio::Timing::new(&BLANK).unwrap()).unwrap();
+    assert_eq!(m.4 & 1 << 24, 0, "the probe's flag is left clear");
+    assert_eq!(gio::probe_lane(&mut m, BASE), Ok(fifo.lane), "the miniport finds it again");
+    start_desktop(&mut m, &fifo, &mut acct, 1).unwrap();
+    fifo.send_stream(&mut m, &mut acct, &[0x1234_5600]).unwrap();
+    m.5.retain(|&(off, _, v)| !(matches!(off, 0x50008 | 0x5000c) && v == 1 << 24));
+    (fifo.lane, m.2.packets, m.5)
+}
+
+/// Writes of each size at the offsets gr4 gives them, and the stream's word at the command port.
+fn check_offsets(w: &[(u64, u8, u64)]) {
+    for want in [(0x50114, 4, 0x765b_900f), (0x62190, 2, 0x0d7c), (0x61c08, 1, 1), (0x60d88, 1, 3), (0x61e00, 4, u64::from(MAIN_MODE_RGB))] {
+        assert!(w.contains(&want), "{want:x?}");
+    }
+    assert_eq!(w.last(), Some(&(0x70080, 4, 0x1234_5600)));
+}
+
+#[test]
+fn a_board_that_follows_the_little_endian_bit_is_found_and_started() {
+    let (lane, packets, writes) = desktop(FOLLOWS_BIT);
+    assert_eq!(lane, Lane::Through);
+    assert!(packets.contains(&(0x147, 1279)));
+    check_offsets(&writes);
+}
+
+#[test]
+fn a_board_with_fixed_big_endian_lanes_is_found_and_started_with_the_same_writes() {
+    let (lane, packets, writes) = desktop(Hq3 { fixed_lanes: true, ..FOLLOWS_BIT });
+    assert_eq!(lane, Lane::Xor4);
+    check_offsets(&writes);
+    let (_, other_packets, other_writes) = desktop(FOLLOWS_BIT);
+    assert!(packets == other_packets && writes == other_writes);
+}
+
+#[test]
+fn a_board_whose_configuration_word_fixes_its_lanes_gets_the_next_word_by_the_new_rule() {
+    let (lane, _, writes) = desktop(Hq3 { config_fixes: true, ..FOLLOWS_BIT });
+    assert_eq!(lane, Lane::Xor4);
+    check_offsets(&writes);
+    // under the old rule the GIO word lands on the delay beside it
+    assert!(writes.iter().all(|&(off, _, v)| off != 0x50110 || v == 0x8c));
+}
+
+#[test]
+fn a_board_whose_loads_and_stores_follow_different_rules_is_refused() {
+    for fixed_lanes in [false, true] {
+        let mut m = Machine::with(Hq3 { fixed_lanes, split: true, ..FOLLOWS_BIT });
+        gio::Bus::board_reset(&mut m);
+        assert_eq!(gio::probe_lane(&mut m, BASE), Err(gio::BringUpError::Loads([0x14, 30])));
+    }
+}
+
+#[test]
+fn a_board_neither_rule_explains_is_refused_before_anything_else_is_written() {
+    for fixed_lanes in [false, true] {
+        let mut m = Machine::with(Hq3 { fixed_lanes, stuck_from: 1, ..FOLLOWS_BIT });
+        let e = gio::bring_up(&mut m, &mut gio_fifo(), &mut Accounting::new(), &gio::Timing::new(&BLANK).unwrap());
+        assert!(matches!(e, Err(gio::BringUpError::NoLane(_))), "{e:?}");
+        assert!(m.5.iter().all(|&(off, ..)| matches!(off, 0x50008 | 0x5000c)));
+        // one that stops answering when it is started again draws nothing more
+        let m = Machine::with(Hq3 { fixed_lanes, stuck_from: 2, ..FOLLOWS_BIT });
+        let mut head = gio::GioHead::new(m, BASE, gio::Timing::new(&BLANK).unwrap(), 1280, 1024).unwrap();
+        head.driver_ran();
+        assert!(head.fill(0, 0, 8, 8).is_err());
+    }
+}
+
+#[test]
+fn the_wrong_rule_is_not_taken_whatever_the_clear_register_reads_as() {
+    /// Flags, the last word written, the rule, what the clear register reads as from the first two, and the FIFO marks.
+    struct Flags(u32, u32, bool, fn(u32, u32) -> u32, [u32; 2]);
+    impl Io for Flags {
+        fn io_read(&mut self, pa: u64, _bytes: u8) -> u64 {
+            let at = if self.2 { pa ^ 4 } else { pa };
+            u64::from(match at - BASE {
+                0x50008 => self.0,
+                0x5000c => self.3(self.0, self.1),
+                mark => self.4[(mark - 0x50020) as usize / 4],
+            })
+        }
+        fn io_write(&mut self, pa: u64, _bytes: u8, v: u64) {
+            let at = if self.2 { pa ^ 4 } else { pa };
+            self.1 = v as u32;
+            match at - BASE {
+                0x50008 => self.0 |= self.1,
+                0x5000c => self.0 &= !self.1,
+                mark => self.4[(mark - 0x50020) as usize / 4] = self.1,
+            }
+        }
+        fn sync(&mut self) {}
+    }
+    for (fixed, want) in [(false, Lane::Through), (true, Lane::Xor4)] {
+        let reads: [fn(u32, u32) -> u32; 4] = [|flags, _| flags, |_, _| 0, |_, _| !0, |_, last| last];
+        for clear_reads in reads {
+            for before in [0, !0] {
+                let mut b = Flags(before, 0, fixed, clear_reads, [0; 2]);
+                assert_eq!(gio::probe_lane(&mut b, BASE), Ok(want));
+                assert_eq!(b.0 & 1 << 24, 0);
+            }
+        }
+        // inverted, both rules look right: refused
+        assert!(gio::probe_lane(&mut Flags(0, 0, fixed, |flags, _| !flags, [0; 2]), BASE).is_err());
     }
 }

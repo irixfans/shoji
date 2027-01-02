@@ -50,7 +50,12 @@ pub fn read_identity<B: Io>(b: &mut B, lane: Lane, base: u64) -> Identity {
 }
 
 pub fn read_identity_on<B: Io>(b: &mut B, host: Host, lane: Lane, base: u64) -> Identity {
-    Identity::decode_on(host, lane.read32(b, base + ID_OFFSET))
+    let id = Identity::decode_on(host, lane.read32(b, base + ID_OFFSET));
+    // which half of the doubleword a GIO board puts its product word on is unknown, so either will do
+    if host == Host::Gio && !id.is_impact() {
+        return Identity::decode_on(host, lane.read32(b, base + ID_OFFSET + 4));
+    }
+    id
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,8 +77,7 @@ pub fn probe_lane<B: Io>(b: &mut B, base: u64) -> Result<(Lane, Identity), Probe
 
 pub fn probe_lane_on<B: Io>(b: &mut B, host: Host, base: u64) -> Result<(Lane, Identity), ProbeError> {
     let mut found = None;
-    // a GIO board's ID is one word at +0 and no shipped code reads +4, so there is nothing to tell rules apart with: a little-endian
-    // memory controller keeps a word at its own address
+    // the product word cannot tell a GIO board's rules apart: `gio::probe_lane` does, once the board may be written
     let candidates: &[Lane] = if host == Host::Gio { &[Lane::Through] } else { &CANDIDATES };
     for &lane in candidates {
         let id = read_identity_on(b, host, lane, base);

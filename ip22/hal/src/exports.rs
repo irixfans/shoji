@@ -467,12 +467,13 @@ unsafe fn open_impact(node: &'static [u8], font: font::Font<'static>, board: Boa
     };
     let bus = impact::ImpactBus::new(Mmio, count_hz);
     (*(&raw mut PROBE)).begin();
-    let head = mgras::gio::GioHead::new(bus, u64::from(screen.base), screen.lane, timing, screen.width, screen.height);
+    let head = mgras::gio::GioHead::new(bus, u64::from(screen.base), timing, screen.width, screen.height);
     if (*(&raw mut PROBE)).end() {
         express::say(&mut Mmio, format_args!("IMPACT board refused: bus error"));
         return None;
     }
-    let head = head.map_err(|e| express::say(&mut Mmio, format_args!("IMPACT board refused: {e:?}"))).ok()?;
+    let head = head.map_err(|e| express::say(&mut Mmio, format_args!("IMPACT board refused: {e:x?}"))).ok()?;
+    express::say(&mut Mmio, format_args!("IMPACT byte-lane rule: {:?}", head.lane()));
     let console = Console::new(head, font, &mut *(&raw mut CELLS)).ok();
     if console.is_none() {
         express::say(&mut Mmio, format_args!("IMPACT text start failed: FIFO stopped"));
