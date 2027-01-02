@@ -20,7 +20,8 @@ bad read in `dk_dispatch`, because `Open` no longer passed the second argument, 
 little-endian image hung in the startup tune. Our crate builder had stopped moving partial reads for a little-endian
 CPU, so every audio codec register was written as 0. The check saw neither fault.
 
-The images of 7904d11fb5b8 have not been booted yet.
+The images of 7904d11fb5b8 pass both: `o2-translated-desktop` (little-endian, sha256 03f84a948b15) and
+`o2-translated-irix` (big-endian, 94f4c3b2b65d), one run each on 2027-01-01.
 
 ## 2027-01-01: why 34 linked units fail the check
 
