@@ -5,7 +5,7 @@ import unittest
 
 from test_mkoem import CD_PATHS, REPO, SYNTH_SIF, mkoem
 
-DIRS = ("ip22/setup", "ip22/setup-indigo2", "ip22/setup-indigo2-express")
+DIRS = ("ip22/setup", "ip22/setup-indigo2", "ip22/setup-indigo2-express", "ip22/setup-indigo2-impact")
 
 
 class Sets(unittest.TestCase):

@@ -1,0 +1,115 @@
+name = "indigo2-impact-setup"
+about = """Indigo2 (iris indigo2_ip22, R4400SC) with iris's IMPACT board (graphics.board = "solidimpact") in the graphics slot, running NT 4.0 Setup itself through the NT ARC stage, unattended, as indigo2-setup does, with ip22/setup-indigo2-impact's answer set: mgras.sys and mgras.dll are the display at 1280 x 1024 x 32, and mgrasgl.dll is registered as its OpenGL driver by INF (not run on this board). The HAL's text head starts the board with the timing tables the stage copies out of the PROM. indigo2-impact-gdi-scene and indigo2-impact-stop boot the disk."""
+run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-impact-setup"
+
+[[marker]]
+re = 'devarc: bring-up and diagnostics firmware'
+
+# the HAL's text head says on serial why it did not start
+[[absent]]
+re = '\[ip22\] IMPACT (board refused|text start failed|FIFO stopped)'
+
+[[marker]]
+re = 'board Indigo2 \(IP22\), CPU R4400'
+
+# the stage found the board and the PROM's timing tables
+[[marker]]
+re = '\[ip22\] IMPACT in the graphics slot: GIO product word 0x00050190'
+
+[[marker]]
+re = '\[ip22\] IMPACT timing tables staged'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(\d\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI Indigo2 \(IP22\)\)'
+
+# text mode's kernel, then its restart through the PROM's hook
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381\)'
+
+[[marker]]
+re = 'Windy HAL: restarting, routine 3'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(\d\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Windy HAL: restarting, routine 3'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(\d\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
+
+# the end of GUI mode: its closing dialog, before the key that restarts the computer
+[[screen]]
+shot = "install-done"
+crop = [458, 414, 364, 70]
+sha256 = "8a657c9e4e98847946f9fa00be81d2455e2ad2cc5de25711f38455d7057b7624"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: title bar and prompt, left of the animated hand
+[begin_logon]
+crop = [560, 300, 244, 76]
+sha256 = "b21946ccc39523d3f9af375f04538ac6186aab90703a7c52690f3cb96fc8b2e1"
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# the HAL's name row is not checked: what the installed Indigo2 shows there is unmeasured
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP22"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R(4400|5000)'
+
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

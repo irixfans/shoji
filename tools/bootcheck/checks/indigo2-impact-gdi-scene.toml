@@ -1,0 +1,82 @@
+name = "indigo2-impact-gdi-scene"
+about = """The Indigo2 with iris's IMPACT board (graphics.board = "solidimpact") booting the disk indigo2-impact-setup made, with mgras-bench.sys and mgras-bench.dll over mgras.sys and mgras.dll (the test hooks are in the bench pair only). gdiscene.exe starts at logon and draws the fixed GDI scene; the driver prints its counts after each part. The scene's screen hash must be origin2000-impact-gdi-scene's and octane-impact-gdi-scene's: the same 1280 x 1024 x 32 picture, which the all-punting mgras.dll draws there (not run with that DLL on this board). The pointer is then moved to two places, a bar saved at each; and so is the 32 by 32 square at each hot spot, where GDI draws the arrow itself (mgras.dll takes no pointer). iris crops from its 1282-pixel screen, so every crop stays left of column 1280."""
+run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-impact-gdi-scene"
+
+# the HAL's text head says on serial why it did not start
+[[absent]]
+re = '\[ip22\] IMPACT (board refused|text start failed|FIFO stopped)'
+
+[[marker]]
+re = 'shoji PROM \(Indigo2, little-endian\): handing over to the ARC layer'
+
+[[marker]]
+re = 'board Indigo2 \(IP22\), CPU R4400'
+
+[[marker]]
+re = '\[ip22\] IMPACT in the graphics slot: GIO product word 0x00050190'
+
+[[marker]]
+re = '\[ip22\] IMPACT timing tables staged'
+
+[[marker]]
+re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'mgras\.sys: board at widget [0-9]+, 1280x1024x32'
+
+# the driver's counts, printed once the pointer has moved
+[[marker]]
+re = 'gdi pointer shapes=\d+ moves=\d+ declined=\d+'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# the scene area, above the taskbar and the done bar: the pixels the all-punting build draws for the same calls at 32 bits
+[[screen]]
+shot = "scene"
+crop = [0, 0, 1280, 984]
+sha256 = "8e53945ba0f414038b4b1f76c73ab6aaee59b25251068d2d7137d56473ede5df"
+
+# board stores the driver counted in each part, added up: 11,655,420 measured, twice origin2000-impact-gdi-scene's 5,827,710 (a GIO packet is two 32-bit stores)
+[[counter]]
+re = 'gdi \w+ bus_writes=(\d+)'
+count = 4
+sum_max = 12000000
+
+# the bars gdiscene.exe draws once the pointer has settled at (400, 300) and then at (1000, 700); each shot is taken when its bar shows
+# (the first entry of a shot is the one the run waits for)
+[[screen]]
+shot = "cursor1"
+crop = [1036, 985, 100, 10]
+sha256 = "180ffa3fd97ca1f2514c490571952011cf5a1f587d74534ab637b1c98c88b5ac"
+
+[[screen]]
+shot = "cursor1"
+crop = [400, 300, 32, 32]
+sha256 = "f88fd2a15e2db73b572a688e782d253013b2023dee66945daff7fe934187606f"
+
+[[screen]]
+shot = "cursor2"
+crop = [916, 985, 100, 10]
+sha256 = "297a1eac0399dabd933c60adb58a906cfb70e29d94086283ffb4715979129b02"
+
+[[screen]]
+shot = "cursor2"
+crop = [1000, 700, 32, 32]
+sha256 = "c54810d6b4b4be6db2a3043a340b375f8890fdf8bf71da0a5f1eda7d82902a81"
+

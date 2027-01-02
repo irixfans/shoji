@@ -1,0 +1,9 @@
+; Winlogon asks the kernel to power the machine off after a shutdown only when this value is 1; otherwise it shows its own "safe to turn off" box and the HAL's power-off is never called.
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+AddReg = Poweroff.AddReg
+
+[Poweroff.AddReg]
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon","PowerdownAfterShutdown",0,"1"

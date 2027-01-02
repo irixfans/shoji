@@ -2547,7 +2547,7 @@ class SceneBenchRunTest(unittest.TestCase):
 
     def test_boot_keeps_the_disk_and_reads_the_note_for_both_checks(self):
         boot = (HERE / "boot").read_text()
-        self.assertIn("origin200-gdi-scene|origin2000-rad4-gdi-scene|*-impact-gdi-scene|*-impact-gl-scene|onyx2-kona-gl-scene|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|origin200-rad4-modes|origin2000-rad4-modes)\n        bench_run=1; export DISK_SNAPSHOT=off; nt_snapshot=\n", boot)  # the Octane's launch reads nt_snapshot, the Origin's DISK_SNAPSHOT
+        self.assertIn("origin200-gdi-scene|origin2000-rad4-gdi-scene|o*-impact-gdi-scene|*-impact-gl-scene|onyx2-kona-gl-scene|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|origin200-rad4-modes|origin2000-rad4-modes)\n        bench_run=1; export DISK_SNAPSHOT=off; nt_snapshot=\n", boot)  # the Octane's launch reads nt_snapshot, the Origin's DISK_SNAPSHOT
         self.assertIn("--blob benchrun=$out/benchrun.log", boot)
         self.assertIn("'echo started>>D:\\BENCHRUN.LOG'", boot)
 
@@ -5791,7 +5791,8 @@ class SetupDiskBranchTest(unittest.TestCase):
                              ("origin2000-impact-gdi-scene", "origin2000-impact-setup"), ("octane-impact-gdi-scene", "octane-setup"),
                              ("octane2-vpro-gdi-scene", "octane2-setup"), ("fuel-vpro-gdi-scene", "fuel-vpro-setup"), ("onyx2-kona-gdi-scene", "onyx2-setup"),
                              ("o2-gdi-scene-8", "o2-setup"), ("o2-gdi-scene-16", "o2-16-setup"), ("o2-gdi-scene-32", "o2-32-setup"),
-                             ("indy-gdi-scene", "indy-setup"), ("indigo2-gdi", "indigo2-setup"), ("indigo2-express-gdi", "indigo2-express-setup")):
+                             ("indy-gdi-scene", "indy-setup"), ("indigo2-gdi", "indigo2-setup"), ("indigo2-express-gdi", "indigo2-express-setup"),
+                             ("indigo2-impact-gdi-scene", "indigo2-impact-setup")):
             with self.subTest(check):
                 _, _, bat, _, _ = self.run_branch(check, setup)
                 lines = bat.decode().splitlines()
@@ -6104,6 +6105,7 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
         "indy-gl-scene": "indy-setup", "indy-stop": "indy-setup", "indy-audio-install": "indy-setup",
         "indigo2-desktop": "indigo2-setup", "indigo2-prom-desktop": "indigo2-setup", "indigo2-le-prom-desktop": "indigo2-setup", "indigo2-os-type": "indigo2-setup", "indigo2-return": "indigo2-setup", "indigo2-express-desktop": "indigo2-express-setup",
         "indigo2-express-gdi": "indigo2-express-setup", "indigo2-express-gdi-kernel": "indigo2-express-setup", "indigo2-express-gl-scene": "indigo2-express-setup", "indigo2-express-stop": "indigo2-express-setup", "indigo2-express-poweroff": "indigo2-express-setup",
+        "indigo2-impact-gdi-scene": "indigo2-impact-setup", "indigo2-impact-stop": "indigo2-impact-setup",
         "indy-net": "indy-setup", "indigo2-net": "indigo2-setup", "indigo2-serial": "indigo2-setup",
         "indigo2-gdi": "indigo2-setup", "indigo2-stop": "indigo2-setup", "indigo2-audio-install": "indigo2-setup",
         "indigo2-restart": "indigo2-setup", "indigo2-gl-scene": "indigo2-setup", "indigo2-scsi2-disk": "indigo2-setup",
@@ -6127,7 +6129,7 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
             r, here = d / "repo", d / "here"
             (here / "checks").mkdir(parents=True)
             if answers:
-                for setup in ("indy-setup", "indigo2-setup", "indigo2-express-setup", "o2-setup", "o2-16-setup", "o2-32-setup"):
+                for setup in ("indy-setup", "indigo2-setup", "indigo2-express-setup", "indigo2-impact-setup", "o2-setup", "o2-16-setup", "o2-32-setup"):
                     src = subprocess.run(["bash", "-c", self.FUNCS + f"setup_src {setup}"], capture_output=True, text=True).stdout.strip()
                     (r / src).mkdir(parents=True, exist_ok=True)
                     (r / src / "manifest.toml").write_text("")
@@ -9184,7 +9186,7 @@ class Indigo2BlankChecksTest(unittest.TestCase):
         self.assertIn("indigo2-newport-iso-setup) check=indigo2-iso-setup", self.BOOT)
 
     def test_the_impact_check_runs_the_cd_setup_on_the_impact_model_with_the_impact_layer(self):
-        self.assertIn('[[ $check != indigo2-impact-*setup ]] || { display=mgras; export DEVARC_GRAPHICS=solidimpact; }', self.BOOT)
+        self.assertIn('[[ $check != indigo2-impact-*setup ]] || { oem_files="$BUILD/drivers/wd33c93.sys $BUILD/drivers/mgras.sys $BUILD/drivers/mgras.dll" display=mgras; export DEVARC_GRAPHICS=solidimpact; }', self.BOOT)
         self.assertIn('nfeatures=",impact-gio,indigo2"', self.BOOT)
 
     def test_the_express_checks_flash_carries_the_users_files_for_the_prom_to_stage(self):

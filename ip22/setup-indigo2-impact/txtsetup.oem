@@ -1,0 +1,36 @@
+; OEM set for text-mode Setup on an Indigo2 with an IMPACT board (the same HAL as ip22/setup-indigo2): the HAL, the WD33C93A SCSI miniport and the IMPACT display miniport and DLL. Setup names each by winnt.sif.
+; The SCSI service key keeps its six-character name: a seven-character one stops the Indy with STOP 0x1E.
+[Disks]
+d1 = "SGI Windows NT Drivers", \windy.tag, \
+
+[Defaults]
+scsi = WDHPC3
+computer = SGI_IP22
+display = MGRAS
+
+[scsi]
+WDHPC3 = "SGI WD33C93A SCSI Controller", wdhpc3
+
+[Files.scsi.WDHPC3]
+driver = d1, wd33c93.sys, wdhpc3
+
+[Config.WDHPC3]
+value = "", Tag, REG_DWORD, 1
+
+[Computer]
+SGI_IP22 = "SGI Indigo2 (IP22)", SGI_IP22
+
+[Files.computer.SGI_IP22]
+hal = d1, windy.dll
+
+[Display]
+MGRAS = "SGI IMPACT (Indigo2)"
+
+[Files.display.MGRAS]
+driver = d1, mgras.sys, mgras
+dll = d1, mgras.dll
+
+; text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
+[Config.MGRAS]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "mgras"
+value = "Device0", VgaCompatible, REG_DWORD, 0

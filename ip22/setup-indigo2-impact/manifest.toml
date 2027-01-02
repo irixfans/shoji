@@ -1,0 +1,95 @@
+# What the OEM tree for an Indigo2 with an IMPACT board holds (tools/ntsetup/mkoem). The same as ip22/setup-indigo2 with the IMPACT display driver and OpenGL ICD in place of the Newport ones.
+
+[[file]]
+dest = "MIPS/WINNT.SIF"
+source = "winnt.sif"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/TXTSETUP.OEM"
+source = "txtsetup.oem"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/WINDY.DLL"
+source = "build:hal"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/WD33C93.SYS"
+source = "build:wd33c93.sys"
+
+# txtsetup.oem still lists these two for its Device0 values; the [[driver]] table below puts the same files on the CD
+[[file]]
+dest = "$OEM$/TEXTMODE/MGRAS.SYS"
+source = "build:mgras.sys"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/MGRAS.DLL"
+source = "build:mgras.dll"
+
+# The loader maps the tree's IMPACT identifier to this entry through [Map.Display] and loads mgras.sys itself, with no stand-in
+# at MIPS/JAZZG364.SYS. The group and type are what the miniport service is expected to get.
+[[driver]]
+name = "mgras"
+class = "display"
+sys = "build:mgras.sys"
+dll = "build:mgras.dll"
+routes = ["text"]
+type = 1
+start = 1
+group = "Video"
+identifier = "SGI-MGRAS"
+description = "SGI IMPACT display adapter"
+
+# The OpenGL driver is not a service: the display driver's name is looked up in OpenGLDrivers (inf/opengl.inf).
+[[file]]
+dest = "$OEM$/$$/SYSTEM32/MGRASGL.DLL"
+source = "build:mgrasgl.dll"
+installed = ["D:/WINNT/system32/mgrasgl.dll"]
+
+[[file]]
+dest = "$OEM$/CMDLINES.TXT"
+source = "cmdlines.txt"
+
+[[file]]
+dest = "$OEM$/OPENGL.INF"
+source = "inf/opengl.inf"
+
+# sccser is the SCC's serial driver, a service beside stock Serial: its INF runs from cmdlines.txt and copies sccser.sys from beside it.
+[[file]]
+dest = "$OEM$/SCCSER/OEMSETUP.INF"
+source = "drv:sccser/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/SCCSER/SCCSER.SYS"
+source = "build:sccser.sys"
+installed = ["D:/WINNT/system32/drivers/sccser.sys"]
+
+# The IOC's keyboard port is an 8042 interface that Microsoft's i8042prt serves, so the loader maps our identifiers onto its own
+# entries and nothing of ours is installed (tools/ntsetup/mkoem: `stock`).
+[[driver]]
+name = "ioc2kbd"
+class = "keyboard"
+routes = ["text"]
+stock = "i8042prt"
+identifier = "SGI-IOC2-KEYB"
+pointer_identifier = "SGI-IOC2-PS2"
+pointer_key = "ioc2ptr"
+
+# The Seeq 8003 on the HPC3, bound by [Network] in winnt.sif from $OEM$\NET.
+[[file]]
+dest = "$OEM$/NET/SEEQ8003/OEMSETUP.INF"
+source = "drv:seeq8003/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/NET/SEEQ8003/SEEQ8003.SYS"
+source = "build:seeq8003.sys"
+installed = ["D:/WINNT/system32/drivers/seeq8003.sys"]
+
+# Keeps the first-logon Welcome box away: Explorer starts the Run values (bench, facts) only after it closes.
+[[file]]
+dest = "$OEM$/WELCOME.INF"
+source = "inf/welcome.inf"
+
+# The HAL powers the machine off (IOC front-panel power bit); Winlogon calls it for Shut down only with PowerdownAfterShutdown set.
+[[file]]
+dest = "$OEM$/POWEROFF.INF"
+source = "inf/poweroff.inf"

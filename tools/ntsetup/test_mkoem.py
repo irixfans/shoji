@@ -765,7 +765,7 @@ class PowerdownAfterShutdown(unittest.TestCase):
     """The Indy, Indigo2 and Indigo2 Express trees set Winlogon's PowerdownAfterShutdown, or Shut down stops at Winlogon's own box and never reaches the HAL's power-off."""
 
     def test_these_trees_ship_and_run_an_inf_that_sets_it_and_expect_it_installed(self):
-        for d in ("ip22/setup", "ip22/setup-indigo2", "ip22/setup-indigo2-express"):
+        for d in ("ip22/setup", "ip22/setup-indigo2", "ip22/setup-indigo2-express", "ip22/setup-indigo2-impact"):
             m = mkoem.load(REPO / d)[1]
             self.assertIn({"dest": "$OEM$/POWEROFF.INF", "source": "inf/poweroff.inf"}, m["file"], d)
             self.assertIn("128 .\\POWEROFF.INF", (REPO / d / "cmdlines.txt").read_text(), d)

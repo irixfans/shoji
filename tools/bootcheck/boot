@@ -282,6 +282,8 @@
 #          indigo2-express-setup (indigo2-setup with iris's Express board, graphics.board = "xz", and ip22/setup-indigo2-express's answer set: gr2.sys and gr2.dll are the display; EXPRESS_FILES names the directory
 #                irixfw cut from the user's IRIX media (gr2hq2, gr2ge7, gr2t60, gr2t72), which the flash carries for the HAL's text head; indigo2-express-desktop boots its disk, and
 #                indigo2-express-gdi and indigo2-express-stop boot it with gdiscene.exe and stopdesk.exe over gr2's bench display driver, and indigo2-express-gl-scene with glscene.exe and gr2gl-bench.dll beside it on D:; not run)
+#          indigo2-impact-setup (indigo2-setup with iris's IMPACT board, graphics.board = "solidimpact", and ip22/setup-indigo2-impact's answer set: mgras.sys and mgras.dll are the display;
+#                indigo2-impact-gdi-scene and indigo2-impact-stop boot its disk with gdiscene.exe over mgras's bench display driver and with stopdesk.exe)
 #          indy-setup (NT Setup itself on the Indy, unattended: setupldr from iris's CD, text mode, GUI mode, two restarts, the installed system
 #          logged on and the facts stage, through devarc, and ntsetup/checkdisplay on the kept disk; needs an iris with the unaligned-access BadVAddr fix, branch indy/nt)
 #          o2-ntdll (the O2 under devarc's RAM-disk mode with no display driver: stock aic78xx.sys reads the disk and Win32 starts, and
@@ -966,6 +968,7 @@ setup_src() {
   indy-setup) echo ip22/setup ;;
   indigo2-setup) echo ip22/setup-indigo2 ;;
   indigo2-express-setup) echo ip22/setup-indigo2-express ;;
+  indigo2-impact-setup) echo ip22/setup-indigo2-impact ;;
   *) echo "boot: $1 is not a Setup check" >&2; return 1 ;;
   esac
 }
@@ -1398,6 +1401,7 @@ ip22_ip32_setup_for() {
   indigo2-desktop|indigo2-prom-desktop|indigo2-le-prom-desktop|indigo2-os-type|indigo2-return|indigo2-var|indigo2-net|indigo2-serial|indigo2-restart|indigo2-poweroff|indigo2-gdi|indigo2-gl-scene|indigo2-stop|indigo2-audio-install|indigo2-scsi2-disk) want=indigo2-setup ;;
   indigo2-express-desktop|indigo2-express-gdi|indigo2-express-gl-scene|indigo2-express-stop|indigo2-express-poweroff) want=indigo2-express-setup ;;
   indigo2-express-gdi-kernel) want=indigo2-express-setup ;;
+  indigo2-impact-gdi-scene|indigo2-impact-stop) want=indigo2-impact-setup ;;
   o2-translated-desktop|o2-desktop|o2-prom-desktop|o2-audio-install|o2-gdi-scene-8|o2-stop|o2-poweroff|o2-net|o2-serial) want=o2-setup ;;
   o2-gdi-scene-16) want=o2-16-setup ;;
   o2-gdi-scene-32|o2-gl-scene|o2-gl-tri) want=o2-32-setup ;;
@@ -2137,7 +2141,7 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
   exit $audio_rc ;;
 esac
 
-if [ $check = indy-setup ] || [ $check = indy-iso-setup ] || [ $check = indigo2-setup ] || [ $check = indigo2-iso-setup ] || [ $check = indigo2-express-setup ] || [ $check = indigo2-express-iso-setup ] || [ $check = indigo2-impact-iso-setup ]; then
+if [ $check = indy-setup ] || [ $check = indy-iso-setup ] || [ $check = indigo2-setup ] || [ $check = indigo2-iso-setup ] || [ $check = indigo2-express-setup ] || [ $check = indigo2-express-iso-setup ] || [ $check = indigo2-impact-setup ] || [ $check = indigo2-impact-iso-setup ]; then
   [ -z "$print_res" ] || { eval "$(setup_profile $check)"; print_resources "$ssmp" "$smem"; }
   # run on its own, the check keeps its disk for the checks that boot it: setup_disk runs it again, with SETUP_INNER set
   [ -n "${SETUP_INNER:-}" ] || [ -n "$blank" ] || { exec {check_lock}>&-; setup_disk --rebuild "$check" "${2:-}" >/dev/null; exit; }
@@ -2155,7 +2159,7 @@ if [ $check = indy-setup ] || [ $check = indy-iso-setup ] || [ $check = indigo2-
     # (an iris built with gputrace; the file is $out/gr2-fifo.trace)
     gr2_trace=${GR2_TRACE:+$out/gr2-fifo.trace}
   fi
-  [[ $check != indigo2-impact-*setup ]] || { display=mgras; export DEVARC_GRAPHICS=solidimpact; }
+  [[ $check != indigo2-impact-*setup ]] || { oem_files="$BUILD/drivers/wd33c93.sys $BUILD/drivers/mgras.sys $BUILD/drivers/mgras.dll" display=mgras; export DEVARC_GRAPHICS=solidimpact; }
   [ "${STAGE:-devarc}" = devarc ] && [ "${RAMDISK:-0}" = 0 ] || { echo "boot: $check reads its disk through devarc (no RAMDISK)" >&2; exit 2; }
   eval "$(setup_profile $check)"
   ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh ip22chain /o/devarc-chain >"$out/devarc-chain-build.log" 2>&1 \
@@ -2367,6 +2371,7 @@ indigo2-sound) port=ip22 features=",newport,indigo2" iris_machine=indigo2_ip22 ;
 indigo2-desktop|indigo2-prom-desktop|indigo2-net|indigo2-serial|indigo2-restart|indigo2-poweroff|indigo2-gdi|indigo2-gl-scene|indigo2-stop|indigo2-scsi2-disk) port=ip22 features=",newport,indigo2" iris_machine=indigo2_ip22 ;;
 indigo2-le-prom-desktop) port=ip22 features=",newport,indigo2" iris_machine=indigo2_ip22 ;;
 indigo2-express-desktop|indigo2-express-gdi|indigo2-express-gl-scene|indigo2-express-stop|indigo2-express-poweroff) port=ip22 features=",gr2,indigo2" iris_machine=indigo2_ip22 express=1 ;;
+indigo2-impact-gdi-scene|indigo2-impact-stop) port=ip22 features=",impact-gio,indigo2" iris_machine=indigo2_ip22 ;;
 o2-ntdll) port=ip32 ;;
 o2-desktop|o2-poweroff) port=ip32 ;;
 o2-prom-desktop) port=ip32 ;;
@@ -2488,7 +2493,7 @@ elif [ $stage = le ]; then
   nfeatures="$nfeatures${STAGE_FEATURES:-}"
   ip27_le_flash
 else
-  nfeatures=""; case $check in onyx350-kona-desktop) nfeatures=",pic,kona-display" ;; onyx350-kona-stop) nfeatures=",pic,kona-display" ;; fuel-vpro-desktop|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|fuel-vpro-stop|fuel-vpro-stop-cut) nfeatures=",fuel,vpro" ;; tezro-vpro-*) nfeatures=",pic,vpro" ;; origin2000*|onyx2-desktop|onyx2-mp-desktop|onyx2-net|onyx2-serial|onyx2-audio*) nfeatures=",origin2000" ;; onyx2-kona-*|onyx2-server-desktop) nfeatures=",origin2000,kona-display" ;; indy*) nfeatures=",newport" ;; indigo2-express*) nfeatures=",gr2,indigo2" ;; indigo2*) nfeatures=",newport,indigo2" ;; octane2-vpro-desktop|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|octane2-vpro-stop|octane2-vpro-stop-cut) nfeatures=",vpro" ;; octane-impact-*) nfeatures=",impact" ;; esac
+  nfeatures=""; case $check in onyx350-kona-desktop) nfeatures=",pic,kona-display" ;; onyx350-kona-stop) nfeatures=",pic,kona-display" ;; fuel-vpro-desktop|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|fuel-vpro-stop|fuel-vpro-stop-cut) nfeatures=",fuel,vpro" ;; tezro-vpro-*) nfeatures=",pic,vpro" ;; origin2000*|onyx2-desktop|onyx2-mp-desktop|onyx2-net|onyx2-serial|onyx2-audio*) nfeatures=",origin2000" ;; onyx2-kona-*|onyx2-server-desktop) nfeatures=",origin2000,kona-display" ;; indy*) nfeatures=",newport" ;; indigo2-express*) nfeatures=",gr2,indigo2" ;; indigo2-impact*) nfeatures=",impact-gio,indigo2" ;; indigo2*) nfeatures=",newport,indigo2" ;; octane2-vpro-desktop|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|octane2-vpro-stop|octane2-vpro-stop-cut) nfeatures=",vpro" ;; octane-impact-*) nfeatures=",impact" ;; esac
   nfeatures="$nfeatures${STAGE_FEATURES:-}"
   # the Octane's and the Indy's PROM route needs no stage: the flash is the PROM and the layer
   if { [ $port != ip30 ] && [ $port != ip22 ]; } || [ -z "${prom:-}" ]; then
@@ -2579,7 +2584,8 @@ elif [ -n "$setup_check" ]; then
     # the Indy's programs: the scene and stop ones hold each step for the host's Ctrl (`ack`); envtest runs at every logon and the batch file appends its lines to D:\ENVTEST.LOG
     indy-gdi-scene|indigo2-gdi) bench="gdiscene.exe ack"; bench_display=newport ;;
     indigo2-express-gdi) bench="gdiscene.exe ack"; bench_display=gr2 ;;
-    indy-stop|indigo2-stop|indigo2-express-stop) bench="stopdesk.exe ${STOP_BUSY:+busy }ack" ;;
+    indigo2-impact-gdi-scene) bench="gdiscene.exe ack"; bench_display=mgras ;;
+    indy-stop|indigo2-stop|indigo2-express-stop|indigo2-impact-stop) bench="stopdesk.exe ${STOP_BUSY:+busy }ack" ;;
     indy-gl-scene|indigo2-gl-scene) bench=glscene.exe; bench_display=newport; cp "$BUILD/drivers/newptgl-bench.dll" "$out/newptgl.dll"; files=/o/newptgl.dll ;;
     indigo2-express-gl-scene) bench=glscene.exe; bench_display=gr2; cp "$BUILD/drivers/gr2gl-bench.dll" "$out/gr2gl.dll"; files=/o/gr2gl.dll ;;
     indy-restart|indigo2-restart) bench='envtest.exe >>D:\ENVTEST.LOG' ;;
@@ -2631,7 +2637,7 @@ elif [ -n "$setup_check" ]; then
       case $check in
       # the batch notes that the Run value started it and (for the programs the batch waits for) that the program came back, in D:\BENCHRUN.LOG, which the check reads off the kept disk: a scene that never shows
       # is then either a batch that never ran or a program that ran and did not draw
-      tezro-vpro-gdi-scene|origin200-gdi-scene|origin2000-rad4-gdi-scene|*-impact-gdi-scene|*-impact-gl-scene|onyx2-kona-gl-scene|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|origin200-rad4-modes|origin2000-rad4-modes)
+      tezro-vpro-gdi-scene|origin200-gdi-scene|origin2000-rad4-gdi-scene|o*-impact-gdi-scene|*-impact-gl-scene|onyx2-kona-gl-scene|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|origin200-rad4-modes|origin2000-rad4-modes)
         bench_run=1; export DISK_SNAPSHOT=off; nt_snapshot=
         case $check in
         *-gdi-scene|*-rad4-modes) bench_batch "$out/BENCH.BAT" 'echo started>>D:\BENCHRUN.LOG' "${launch}D:\\${bench}" ;;
@@ -3411,7 +3417,7 @@ else
     DEVARC_SCRIPT="gate $(gate desktop) $secs|shot $out/desktop.png|gate $bar $secs|shot $out/scene.png"; export DEVARC_SCRIPT
     shotargs="$shotargs --shot scene=$out/scene.png"
   fi
-  if [ $check = indy-gdi-scene ] || [ $check = indigo2-gdi ] || [ $check = indigo2-express-gdi ]; then
+  if [ $check = indy-gdi-scene ] || [ $check = indigo2-gdi ] || [ $check = indigo2-express-gdi ] || [ $check = indigo2-impact-gdi-scene ]; then
     # gdiscene.exe starts at logon, draws the scene, then a white bar above the taskbar. The desktop and the scene are saved
     # as their screens show; it then parks the pointer at two places, a coloured bar after each, and the screens are saved at
     # the bars; a minute after the last bar the program has the HAL print its counts, which takes the screen.
@@ -3423,7 +3429,7 @@ else
     DEVARC_SCRIPT="gate $(gate desktop) $secs|shot $out/desktop.png|gate $bar $secs|shot $out/scene.png|key ctrl|gate $(gate cursor1) $secs|shot $out/cursor1.png|key ctrl|gate $(gate cursor2) $secs|shot $out/cursor2.png|key ctrl"; export DEVARC_SCRIPT
     shotargs="$shotargs --shot scene=$out/scene.png --shot cursor1=$out/cursor1.png --shot cursor2=$out/cursor2.png"
   fi
-  if [ $check = indy-stop ] || [ $check = indigo2-stop ] || [ $check = indigo2-express-stop ]; then
+  if [ $check = indy-stop ] || [ $check = indigo2-stop ] || [ $check = indigo2-express-stop ] || [ $check = indigo2-impact-stop ]; then
     # stopdesk.exe parks the pointer and draws a white bar above the taskbar; the desktop is saved at the bar, Ctrl lets the
     # program raise a hard error, and the kernel's STOP screen is saved once the HAL has drawn it
     secs=${SECS:-1800} until='STOP: c000021a'
@@ -3504,6 +3510,7 @@ else
   fi
   proof_stage
   [ -z "${express:-}" ] || { DEVARC_GRAPHICS=$(express_board) || exit 2; export DEVARC_GRAPHICS; }
+  [[ $check != indigo2-impact-* ]] || export DEVARC_GRAPHICS=solidimpact
   DEVARC_IRIS_MACHINE=${iris_machine:-indy_ip24} DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_SHOT=$out/logon.png DEVARC_AFTER=$after DEVARC_MON="$keys" DEVARC_UNTIL="$until" \
     sh "$repo/ip22/run-iris.sh" "$out/serial.log" $secs
   if [ "$ip22_switch" = var ]; then
