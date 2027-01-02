@@ -1,0 +1,102 @@
+=== dualpack.py check (o2-prom-dualboot) ===
+size                 ok  524288 bytes of 524288, 211603 still erased (0xff)
+segment sums         ok  sloader, post1, firmware, env, version good
+big-endian half      ok  393184 bytes equal to its build
+little-endian half   ok  393184 bytes equal to its build
+little-endian sloader ok  at 0x6c000
+little-endian post1  ok  at 0x70400
+ARC layer            ok  58260 bytes equal to its build
+
+=== o2-prom-dualboot (LE half, NT 4.0 SP1 desktop) ===
+...........dks0d1s0: volume header not valid
+Warning: unrecognized volume header type.
+
+
+
+
+                         Running power-on diagnostics...
+
+
+
+
+                           Starting up the system...
+
+               To perform system maintenance instead, press <Esc>
+dks0d1s10: volume header not valid
+
+
+arcfw: NT ARC layer in the PROM, CPU MIPS-R5000
+arcfw: Count rate 100000000 Hz, from the PROM's private vector 12
+scsi(0) target 1: QEMU QEMU HARDDISK 2048 MiB, 512-byte blocks
+boot variables derived from the NT layout on disk
+arcfw: executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H..[K.[J.........Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+
+1 System Processor [1015 MB Memory] 
+
+macekbd: keyboard reset replies 00aafa02
+macekbd: keyboard enable replies 0000fa01
+macekbd: mouse reset replies 00aafa03
+macekbd: mouse has a wheel
+macekbd: mouse enable replies 0000fa01
+macekbd: ready
+......
+
+=== o2-prom-irix (BE half, IRIX 6.5.30 login) ===
+.....
+
+
+
+                         Running power-on diagnostics...
+
+
+SHOJI powered
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+
+Option? 5
+Command Monitor.  Type "exit" to return to the menu.
+
+> setenv SystemPartition dksc(0,1,8)
+> setenv OSLoader sash
+> setenv OSLoadPartition dksc(0,1,0)
+> setenv OSLoadFilename /unix
+> ls dksc(0,1,8)
+dksc(0,1,8):
+
+ide  sash
+
+> boot
+136992+22896+3248+341792+49584d+4620+6880 entry: 0x8ffa5e50
+
+Standalone Shell SGI Version 6.5 ARCS   Jul 20, 2006 (32 Bit)
+
+sash: boot -f dksc(0,1,0)/unix
+3900140+455252 entry: 0x80012310
+
+IRIX Release 6.5 IP32 Version 07202013 System V
+Copyright 1987-2006 Silicon Graphics, Inc.
+All Rights Reserved.
+
+The system is coming up.
+
+network: WARNING: o2-6530's Internet address is the default.
+Using standalone network mode.
+Warning:  Internet Gateway web server running as root.
+          Use "chkconfig webface_apache off" to disable.
+Starting new eventmond...
+System change detected.
+
+
+
+o2-6530 console login: 

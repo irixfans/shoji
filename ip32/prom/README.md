@@ -289,9 +289,9 @@ little-endian rebuild with the NT ARC layer on a little-endian one. The design i
   `post1` sit at SGI's offsets; the little-endian ones sit `SHOJI_FLASH_SHIFT` (`dualpack.py shift`) up, built with that variable set
   (`toolchain/build.sh` forwards it), and the little-endian loader takes the `post1` after itself.
 - The `firmware` segment is a load map of one chunk: stage two. `unpack/` has a build per byte order; a thunk at the chunk's entry branches to the
-  CPU's own. One LZMA stream holds the big-endian RAM image, then the little-endian one with its code words swapped. The big-endian build stops
-  after the first image, the little-endian one decodes both into scratch and swaps its code back (`ip27/prom/unpack/src/lzma.rs` is the decoder, shared with the IP27 unpacker).
-- Stage two sends a dot to UART A for every 64 KiB it decodes (the decoder's `tick`), after setting the port up at 9600 baud, so the step is never silent for 100 ms: at most 36.7 ms measured, 5 dots big-endian and 11 little-endian. A graphical console shows nothing there. `dualgaps.py` measures it from a capture and `dualcount.py` under Unicorn.
+  CPU's own. One LZMA1 or SHJP v1 stream holds the big-endian RAM image, then the little-endian one with its code words swapped. The big-endian build stops
+  after the first image, the little-endian one decodes both into scratch and swaps its code back (`crates/prom-unpack` provides the shared MIPS assembly decoder; `tools/pack/dualpack.py` currently still packs plain LZMA1).
+- Stage two sends a dot to UART A for every 64 KiB it decodes (the decoder's `tick`), after setting the port up at 9600 baud, so the step is never silent for 100 ms: at most 37.3 ms measured (`dualcount.py` on `prom-unpack`), 5 dots big-endian and 11 little-endian. A graphical console shows nothing there. `dualgaps.py` measures it from a capture and `dualcount.py` under Unicorn.
 - With `arcfw` the layer segment is stored packed (`dualpack.py image --pack-arcfw`) and decoded when Start System offers the boot to it.
 - `divergences-dual.txt` lists what the big-endian comparison adds for the unpack step. `tools/bootcheck/boot o2-prom-desktop` with `PROM_DUAL=1` builds the image from the ship builds of both firmwares and boots it little-endian.
 - `tools/run/ship-image.sh SHOJI_DIR OUT` builds the ship image into `OUT/prom.bin` with no boot and ends with `dualpack.py check`, which `o2prom_image`

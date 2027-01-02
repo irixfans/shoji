@@ -1,4 +1,4 @@
-//! The LZMA1 decoder of the PROM unpackers, shared by `ip27/prom/unpack` (IP27) and `ip32/prom/unpack` (O2).
+//! The LZMA1 decoder shared by `ip27/prom/unpack`, `ip22/prom/unpack`, `ip32/prom/firmware`'s `arcfw` loader, and `tools/pack/elite/decode`.
 //! `LC`, `LP` and `PB` are the stream's literal context, literal position and position bits; the input is any `Input`.
 //! No allocation, no stack beyond a few words: the model (`nprobs::<LC, LP>()` halfwords) is the caller's.
 

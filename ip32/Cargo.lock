@@ -103,6 +103,10 @@ name = "post1"
 version = "0.0.0"
 
 [[package]]
+name = "prom-unpack"
+version = "0.0.0"
+
+[[package]]
 name = "shojiart"
 version = "0.0.0"
 
@@ -117,6 +121,9 @@ version = "0.0.0"
 [[package]]
 name = "unpack"
 version = "0.0.0"
+dependencies = [
+ "prom-unpack",
+]
 
 [[package]]
 name = "version"

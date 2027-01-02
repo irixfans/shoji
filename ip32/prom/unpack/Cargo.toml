@@ -3,7 +3,10 @@ name = "unpack"
 version = "0.0.0"
 edition = "2024"
 publish = false
-description = "LZMA unpacker of the O2 dual-order PROM image: stage two of the firmware segment, in either byte order"
+description = "SHJP/LZMA1 unpacker of the O2 dual-order PROM image: stage two of the firmware segment, in either byte order"
+
+[dependencies]
+prom-unpack = { path = "../../../crates/prom-unpack", default-features = false }
 
 [[bin]]
 name = "unpack"

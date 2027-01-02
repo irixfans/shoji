@@ -2,6 +2,16 @@
 
 Windows NT 4.0 on the O2 (IP32): HAL, devarc, little-endian CPU and disk/PCI work.
 
+## 2027-01-02, shared MIPS assembly unpacker in O2 stage two
+
+- **Change.** Replaced `ip32/prom/unpack`'s copy-reference to `ip27/prom/unpack/src/lzma.rs` with the shared `crates/prom-unpack` hand-written MIPS assembly decoder (`shjp_decode_mips`, 2,840 B), built without `jbig`/`chime`. Both orders now accept plain LZMA1 (`0x00`) or SHJP v1 (`0x01`) from smaller stage-two binaries (3,296 B big-endian and 3,648 B little-endian vs 3,788 B and 4,124 B before, zero data/bss). `tools/pack/dualpack.py` still emits plain LZMA1 in this series; O2 board packing moves into `tools/shoji-pack` next.
+- **Counts (`dualcount.py` on the shipped dual-order LZMA1 image).** Big-endian: 37,086,996 instructions (3.51% of stock boot, vs 35.30M / 3.34% before), 5 dots, longest silence 7,279,629 instructions (37.3 ms at 195 MHz). Little-endian: 60,640,456 instructions (5.74%, vs 58.43M / 5.53% before), 11 dots, longest silence 7,279,628 instructions (37.3 ms). On the 393,212-byte stock O2 firmware encoded as SHJP v1 by `tools/shoji-pack --elite` (141,386 B), stage two decoded in 46,166,523 instructions (4.37%).
+- **Runs (QEMU `sgi-origami` 11.1.90-24, R5000 module, one run each).** `o2-prom-dualboot` ok (11 unpack dots to NT 4.0 SP1 desktop, Welcome box and Next Tip click, `FACTS.TXT` checking `SGI-IP32`, `MIPS-R5000`, `Windo2 HAL (IP32)`, Build `1381`, `Service Pack 1`, BE monitor and both `os_type` mismatch checks; `image-check.log`: 524,288 B with 211,603 B still erased `0xff`), `o2-prom-irix` ok (5 unpack dots to System Maintenance Menu, `sash` and IRIX 6.5.30 `o2-6530 console login:`), and `PROM_DUAL=1 o2-prom-desktop` ok (6m9s, log not kept). Byte order is set by the harness (`DEVARC_O2_BYTE_ORDER`), an approximation until a mode-PROM emulator exists. [serial logs and image check](windo2/2027-01-02-o2-prom-unpack-dual.boot.txt)
+
+  ![The O2 dual-order NT desktop unpacked by prom-unpack](windo2/2027-01-02-o2-prom-unpack-dual-desktop.png)
+
+- **Failed attempts.** (1) Before pinning `state` in `$s3` and inlining `.Lrc_tree`/`.Lrc_tree_rev`, the little-endian `test_dualpack` run took 21,771,583 instructions and hit the test's 20,000,000-instruction cap; optimizing the assembly brought all 15 tests under the unmodified cap. (2) Peer review caught a far-delta refinement panic in `tools/shoji-pack/src/codec/reparse.rs` when a refinement pass did not shrink the stream and kept old `best_tokens` paired with `next`'s trace; fixed by tracking `prior` alongside `trace` and covered by a regression test confirmed to panic on the old loop.
+
 ## 2026-12-28, the little-endian monitor takes commands
 
 - **Cause.** The monitor splits a line into a string table. `string_table.rs` stored the words' addresses and the count big-endian; the command lookup, most commands and `boot` read them natively. The environment, the program loader and `date` swapped them back.
