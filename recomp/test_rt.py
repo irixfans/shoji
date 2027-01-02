@@ -15,7 +15,7 @@ LE = "mipsel" in os.environ["RECOMP_TARGET"] or "64el" in os.environ["RECOMP_TAR
 
 WANT = {
     "p_mfc0": "mfc0 v0,c0_status", "p_mtc0": "mtc0 a0,c0_status",
-    "p_cache": "cache 0x15,0(a0)", "p_tlbr": "tlbr", "p_tlbwi": "tlbwi", "p_tlbwr": "tlbwr", "p_tlbp": "tlbp", "p_sync": "sync", "p_mfc1": "mfc1 v0,$f12", "p_mtc1": "mtc1 a0,$f12", "p_trap": "break 0x0,0x7", "p_divide": "break 0x7",
+    "p_cache": "cache 0x15,0(a0)", "p_tlbr": "tlbr", "p_tlbwi": "tlbwi", "p_tlbwr": "tlbwr", "p_tlbp": "tlbp", "p_sync": "sync", "p_mfc1": "mfc1 v0,$f12", "p_mtc1": "mtc1 a0,$f12", "p_cfc1": "cfc1 v0,c1_fcsr", "p_ctc1": "ctc1 a0,c1_fcsr", "p_trap": "break 0x0,0x7", "p_divide": "break 0x7",
 }
 if WIDE:
     WANT.update({"p_dmfc0": "dmfc0 v0,c0_epc", "p_dmtc0": "dmtc0 a0,c0_epc", "p_dmfc1": "dmfc1 v0,$f14", "p_dmtc1": "dmtc1 a0,$f14"})

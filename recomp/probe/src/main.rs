@@ -21,6 +21,8 @@ probe! {
     p_sync() = rt::sync();
     p_mfc1() -> u32 = rt::mfc1::<12>();
     p_mtc1(v: u32) = rt::mtc1::<12>(v);
+    p_cfc1() -> u32 = rt::cfc1::<31>();
+    p_ctc1(v: u32) = rt::ctc1::<31>(v);
     p_trap() = rt::trap::<7>();
     p_divide() = rt::trap::<7168>();
 }

@@ -93,6 +93,17 @@ pub unsafe fn mtc1<const REG: u8>(v: u32) {
     asm!("mtc1 $4, $f{reg}", in("$4") v, reg = const REG, options(nostack));
 }
 
+/// The FPU's control registers: 0 is FIR, 31 is FCSR.
+pub unsafe fn cfc1<const REG: u8>() -> u32 {
+    let v: u32;
+    asm!("cfc1 $2, ${reg}", out("$2") v, reg = const REG, options(nostack));
+    v
+}
+
+pub unsafe fn ctc1<const REG: u8>(v: u32) {
+    asm!("ctc1 $4, ${reg}", in("$4") v, reg = const REG, options(nostack));
+}
+
 #[cfg(target_pointer_width = "64")]
 pub unsafe fn dmfc1<const REG: u8>() -> u64 {
     let v: u64;
