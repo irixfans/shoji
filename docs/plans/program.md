@@ -214,7 +214,7 @@ Outside blockers: E15, head E option cards on the Fuel: QEMU `8d5905327e1` has t
 | A6 | Indigo2 checks: Setup, STOP, drawing, net, sound | S each | A1 for net; A7 for sound | new files; setup if the answer set is separate |
 | A7 | `hal2` recording and an iris input path (an ask to the iris owner); an Indigo2 sound check | M | the iris owner | `hal2/oemsetup.inf`, minimal |
 | A8 | Express: `gr2.sys`, the HAL text head, run `gr2.dll` and `gr2gl.dll` | L | iris `xz` and `extreme` out of bring-up; SGI microcode from the user's media; requests GR2-1 to GR2-6 | display lane, gfx |
-| A9 | IMPACT on the Indigo2: 2D desktop from the CD done on iris; OpenGL and STOP left; hardware not supported | L | iris; no hardware | gfx |
+| A9 | IMPACT on the Indigo2: 2D desktop from the CD, GDI scene and STOP screen done on iris; OpenGL left; hardware not supported | L | iris; no hardware | gfx |
 | A10 | `wd33c93` STOP 0x1E root cause and the `wdhpc3` name question | M | the design's probe | SCSI naming |
 | A11 | HAL: EISA and GIO bus data for Indigo2 option boards (optional; no EISA driver is planned, inferred) | M | none | hal |
 | A12 | Indy IRIX switch and return, then the dual image | L | the IP22 PROM rebuild (firmware track) | none in NT areas |

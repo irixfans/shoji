@@ -518,3 +518,17 @@ Each entry is one run or one fix, oldest first. Times are the evidence folders' 
   bench holding the PROM's pair, `indigo2-express-gdi`, `-gdi-kernel`,
   `-desktop`, `-poweroff` and `-blank-iso-setup` (39 of 39 install assertions)
   passed.
+
+## 2027-01-01, scene and STOP screen on Indigo2 IMPACT
+
+- `indigo2-impact-setup` (new answer set `ip22/setup-indigo2-impact`), `indigo2-impact-gdi-scene` and `indigo2-impact-stop` passed on iris
+  `v2026.12.31` with a Solid IMPACT: the scene twice, the other two once. All three started from the little-endian PROM.
+- The scene's screen is the one the Origin 2000 and Octane IMPACT checks record at 1280 x 1024 x 32, which is what the all-punting driver draws
+  there; that driver was not run on this board. The driver counted 11,655,420 board stores, exactly twice the Origin 2000's 5,827,710: a GIO
+  packet is two 32-bit stores. `mgras.dll` takes no pointer, so GDI draws the arrow.
+- The STOP screen's text hashes are Newport's.
+- The first STOP run failed on the check file only: it expected the `mgras.sys` line before NT's processor banner, which comes first.
+- Not run: OpenGL (`mgrasgl.dll` is registered by Setup), microcode download, two engines or two boards, hardware.
+- Boot logs: [Setup](windy/indigo2-impact-setup-20270101.boot.txt), [scene](windy/indigo2-impact-gdi-scene-20270101.boot.txt),
+  [STOP](windy/indigo2-impact-stop-20270101.boot.txt). Screens: [desktop](windy/indigo2-impact-desktop-20270101.png),
+  [scene](windy/indigo2-impact-gdi-scene-20270101.png), [STOP](windy/indigo2-impact-stop-20270101.png).

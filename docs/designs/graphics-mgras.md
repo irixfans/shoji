@@ -62,7 +62,7 @@ no aperture in any map, OpenBSD's `mmap` entry fails). Counts of engines are rea
 HQ revision from the word at `0x000000` (inferred, gr4 `board-identity`). A plain SI's product value is unknown (no capture decoded); the miniport reads counts, never infers them from a name.
 
 **Indigo2 IMPACT is a second host, added after this design.** Its host interface is the HQ3 offset group on the GIO64 slot, and its HAL is
-the windy HAL. Sections below say HQ4 unless they say otherwise; what differs on the Indigo2, and what is unverified there, is in
+the windy HAL. `indigo2-impact-setup`, `-gdi-scene` and `-stop` pass on iris's model (2027-01-01). Sections below say HQ4 unless they say otherwise; what differs on the Indigo2, and what is unverified there, is in
 [the crate README](../../crates/mgras/README.md#host-layouts). The R10000 Indigo2 (IP28) stays out
 ([ip22-ip28-feasibility](../research/ip22-ip28-feasibility.md)).
 
